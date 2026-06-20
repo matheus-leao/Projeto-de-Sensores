@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Dashboard de análise e processamento de dados de sensores biométricos IoT com Filtro de Kalman e Média Móvel.">
+    <title>HealthTech - Dashboard de Sensores Biomotores</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-color: #0b0f19;
+            --card-bg: rgba(22, 28, 45, 0.7);
+            --card-border: rgba(255, 255, 255, 0.06);
+            --text-primary: #f3f4f6;
+            --text-secondary: #9ca3af;
+            --accent-blue: #3b82f6;
+            --color-raw: #ef4444;
+            --color-ma: #f59e0b;
+            --color-kf: #10b981;
+            --shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.1) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.08) 0px, transparent 50%);
+            background-attachment: fixed;
+            color: var(--text-primary);
+            font-family: 'Outfit', sans-serif;
+            min-height: 100vh;
+            padding: 24px;
+        }
+
+        /* Container Layout */
+        .dashboard-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+
+        /* Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 24px;
+            background: var(--card-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            box-shadow: var(--shadow);
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .header-title h1 {
+            font-size: 24px;
+            font-weight: 700;
+            background: linear-gradient(90deg, #3b82f6, #10b981);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .header-title p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-top: 4px;
+        }
+
+        .filters-container {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .filter-control {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .filter-control label {
+            font-size: 10px;
+            color: var(--text-secondary);
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .filter-control select {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--card-border);
+            border-radius: 8px;
+            color: var(--text-primary);
+            padding: 8px 16px;
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 500;
+            outline: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .filter-control select:hover {
+            border-color: rgba(255, 255, 255, 0.15);
+            background: rgba(15, 23, 42, 0.8);
+        }
+
+        .status-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(16, 185, 129, 0.12);
+            color: var(--color-kf);
+            padding: 8px 16px;
+            border-radius: 30px;
+            font-size: 13px;
+            font-weight: 600;
+            border: 1px solid rgba(16, 185, 129, 0.2);
+            align-self: center;
+        }
+
+        .status-pulse {
+            width: 8px;
+            height: 8px;
+            background-color: var(--color-kf);
+            border-radius: 50%;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(0.9); opacity: 1; box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { transform: scale(1.1); opacity: 0.8; box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+            100% { transform: scale(0.9); opacity: 1; box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+
+        /* KPIs Grid */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+        }
+
+        .kpi-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: var(--shadow);
+            transition: transform 0.3s ease, border-color 0.3s ease;
+        }
+
+        .kpi-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(255, 255, 255, 0.12);
+        }
+
+        .kpi-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            color: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 500;
+            margin-bottom: 12px;
+        }
+
+        .kpi-value {
+            font-size: 26px;
+            font-weight: 700;
+            margin-bottom: 6px;
+            background: linear-gradient(135deg, var(--text-primary) 0%, rgba(255,255,255,0.7) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .kpi-desc {
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        .kpi-badge {
+            font-size: 10px;
+            font-weight: 600;
+            padding: 2px 6px;
+            border-radius: 6px;
+        }
+
+        .kpi-badge-blue { background: rgba(59, 130, 246, 0.15); color: #60a5fa; }
+        .kpi-badge-orange { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+        .kpi-badge-red { background: rgba(239, 68, 68, 0.15); color: #f87171; }
+        .kpi-badge-green { background: rgba(16, 185, 129, 0.15); color: #34d399; }
+
+        /* Main Workspace Layout */
+        .dashboard-content {
+            display: grid;
+            grid-template-columns: 3fr 1.2fr;
+            gap: 24px;
+        }
+
+        @media (max-width: 1024px) {
+            .dashboard-content {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Charts Container */
+        .charts-container {
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+
+        .chart-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: var(--shadow);
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .chart-title h2 {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .chart-title p {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-top: 2px;
+        }
+
+        .chart-controls {
+            display: flex;
+            gap: 8px;
+        }
+
+        .btn-toggle-filter {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: var(--text-secondary);
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-toggle-filter:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: var(--text-primary);
+        }
+
+        .btn-toggle-filter.active-raw {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--color-raw);
+            border-color: rgba(239, 68, 68, 0.35);
+        }
+        .btn-toggle-filter.active-ma {
+            background: rgba(245, 158, 11, 0.15);
+            color: var(--color-ma);
+            border-color: rgba(245, 158, 11, 0.35);
+        }
+        .btn-toggle-filter.active-kf {
+            background: rgba(16, 185, 129, 0.15);
+            color: var(--color-kf);
+            border-color: rgba(16, 185, 129, 0.35);
+        }
+
+        .chart-wrapper {
+            position: relative;
+            width: 100%;
+            height: 320px;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+
+        .panel-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            max-height: 480px;
+        }
+
+        .panel-card h3 {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .badge-count {
+            background: rgba(59, 130, 246, 0.2);
+            color: var(--accent-blue);
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+        .events-list {
+            overflow-y: auto;
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding-right: 4px;
+        }
+
+        /* Custom Scrollbar for side panels */
+        .events-list::-webkit-scrollbar, 
+        .scrollable-list::-webkit-scrollbar {
+            width: 6px;
+        }
+        .events-list::-webkit-scrollbar-track,
+        .scrollable-list::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .events-list::-webkit-scrollbar-thumb,
+        .scrollable-list::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 4px;
+        }
+        .events-list::-webkit-scrollbar-thumb:hover,
+        .scrollable-list::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.16);
+        }
+
+        .event-item {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+            border-radius: 10px;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .event-item.critical {
+            border-left: 4px solid var(--color-raw);
+            background: rgba(239, 68, 68, 0.03);
+        }
+        
+        .event-item.fall {
+            border-left: 4px solid var(--color-ma);
+            background: rgba(245, 158, 11, 0.03);
+        }
+
+        .event-meta {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        .event-time {
+            font-weight: 600;
+        }
+
+        .event-label {
+            font-size: 13px;
+            font-weight: 500;
+        }
+
+        .event-details {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .scrollable-list {
+            overflow-y: auto;
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding-right: 4px;
+        }
+
+        /* Literature Info Card */
+        .info-card {
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(16, 185, 129, 0.08) 100%);
+            border: 1px solid rgba(59, 130, 246, 0.15);
+        }
+
+        .info-card h4 {
+            font-size: 15px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #60a5fa;
+        }
+
+        .info-card p {
+            font-size: 12px;
+            line-height: 1.6;
+            color: var(--text-secondary);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="dashboard-container">
+        
+        <!-- Header -->
+        <header>
+            <div class="header-title">
+                <h1>HealthTech Monitor</h1>
+                <p>Pipeline de Processamento Digital & Filtragem Adaptativa de Wearables</p>
+            </div>
+            
+            <div class="filters-container">
+                <div class="filter-control">
+                    <label for="select-patient">Filtrar Paciente</label>
+                    <select id="select-patient" onchange="onFiltersChanged()"></select>
+                </div>
+                <div class="filter-control">
+                    <label for="select-days">Período Exibido</label>
+                    <select id="select-days" onchange="onFiltersChanged()"></select>
+                </div>
+                <div class="status-badge">
+                    <span class="status-pulse"></span>
+                    <span>Monitoramento Ativo</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- KPIs Grid -->
+        <section class="kpi-grid">
+            <div class="kpi-card" id="kpi-monitored">
+                <div class="kpi-header">
+                    <span>Pacientes Monitorados</span>
+                    <span class="kpi-badge kpi-badge-blue">Ativos</span>
+                </div>
+                <div class="kpi-value" id="val-monitored">--</div>
+                <div class="kpi-desc">Total de pessoas no banco de dados</div>
+            </div>
+            <div class="kpi-card" id="kpi-period">
+                <div class="kpi-header">
+                    <span>Período Total Simulado</span>
+                    <span class="kpi-badge kpi-badge-blue">Janela</span>
+                </div>
+                <div class="kpi-value" id="val-period">-- dias</div>
+                <div class="kpi-desc">Tempo decorrido na simulação</div>
+            </div>
+            <div class="kpi-card" id="kpi-missing">
+                <div class="kpi-header">
+                    <span>Dados Ausentes Corrigidos</span>
+                    <span class="kpi-badge kpi-badge-blue">Interpolação</span>
+                </div>
+                <div class="kpi-value" id="val-missing">--%</div>
+                <div class="kpi-desc">Preenchidos via Interpolação Linear</div>
+            </div>
+            <div class="kpi-card" id="kpi-outliers">
+                <div class="kpi-header">
+                    <span>Outliers Rejeitados</span>
+                    <span class="kpi-badge kpi-badge-orange">Método IQR</span>
+                </div>
+                <div class="kpi-value" id="val-outliers">--</div>
+                <div class="kpi-desc">Ruídos estrepitosos removidos</div>
+            </div>
+            <div class="kpi-card" id="kpi-emergencies">
+                <div class="kpi-header">
+                    <span>Eventos Críticos (Período)</span>
+                    <span class="kpi-badge kpi-badge-red">Validados</span>
+                </div>
+                <div class="kpi-value" id="val-emergencies">--</div>
+                <div class="kpi-desc">Alertas de emergência reais disparados</div>
+            </div>
+
+        </section>
+
+        <!-- Main Content -->
+        <div class="dashboard-content">
+            
+            <!-- Charts Column -->
+            <section class="charts-container">
+                
+                <!-- Chart 1: BPM -->
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <div class="chart-title">
+                            <h2>Frequência Cardíaca (BPM)</h2>
+                            <p>Sinal Bruto vs Média Móvel (Lag) vs Filtro de Kalman (Suavização Ótima)</p>
+                        </div>
+                        <div class="chart-controls">
+                            <button class="btn-toggle-filter active-raw" id="btn-bpm-raw" onclick="toggleSeries('bpm', 'raw')">Bruto</button>
+                            <button class="btn-toggle-filter active-ma" id="btn-bpm-ma" onclick="toggleSeries('bpm', 'ma')">Média Móvel</button>
+                            <button class="btn-toggle-filter active-kf" id="btn-bpm-kf" onclick="toggleSeries('bpm', 'kf')">Kalman</button>
+                        </div>
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="chart-bpm"></canvas>
+                    </div>
+                </div>
+
+                <!-- Chart 2: Pressão Arterial -->
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <div class="chart-title">
+                            <h2>Pressão Arterial Sistólica / Diastólica (mmHg)</h2>
+                            <p>Acompanhamento de crises hipertensivas com rejeição de ruído de transdutor</p>
+                        </div>
+                        <div class="chart-controls">
+                            <button class="btn-toggle-filter active-raw" id="btn-pres-raw" onclick="toggleSeries('pres', 'raw')">Bruto</button>
+                            <button class="btn-toggle-filter active-ma" id="btn-pres-ma" onclick="toggleSeries('pres', 'ma')">Média Móvel</button>
+                            <button class="btn-toggle-filter active-kf" id="btn-pres-kf" onclick="toggleSeries('pres', 'kf')">Kalman</button>
+                        </div>
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="chart-pressure"></canvas>
+                    </div>
+                </div>
+
+                <!-- Chart 3: SPO2 -->
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <div class="chart-title">
+                            <h2>Saturação de Oxigênio (SPO2 %)</h2>
+                            <p>Monitoramento de hipóxia respiratória (Estabilização de sinal basal)</p>
+                        </div>
+                        <div class="chart-controls">
+                            <button class="btn-toggle-filter active-raw" id="btn-spo2-raw" onclick="toggleSeries('spo2', 'raw')">Bruto</button>
+                            <button class="btn-toggle-filter active-ma" id="btn-spo2-ma" onclick="toggleSeries('spo2', 'ma')">Média Móvel</button>
+                            <button class="btn-toggle-filter active-kf" id="btn-spo2-kf" onclick="toggleSeries('spo2', 'kf')">Kalman</button>
+                        </div>
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="chart-spo2"></canvas>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- Sidebar -->
+            <aside class="sidebar">
+                
+                <!-- Daily Emergencies breakdown -->
+                <div class="panel-card">
+                    <h3>
+                        <span>Emergências por Dia</span>
+                        <span class="badge-count" id="val-days-monitored">-- dias</span>
+                    </h3>
+                    <div class="scrollable-list" id="log-emergencies-by-day">
+                        <!-- Loaded dynamically -->
+                    </div>
+                </div>
+
+                <!-- Event Logs -->
+                <div class="panel-card">
+                    <h3>
+                        <span>Histórico de Alertas</span>
+                        <span class="badge-count" id="val-alert-count">0</span>
+                    </h3>
+                    <div class="events-list" id="log-events">
+                        <div class="event-item">
+                            <div class="event-meta">Carregando dados...</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Scientific Context -->
+                <div class="panel-card info-card">
+                    <h4>Fundamentação Científica</h4>
+                    <p style="margin-bottom: 8px;">
+                        <strong>Filtro de Kalman vs Média Móvel:</strong> O Filtro de Kalman 1D computa iterativamente o ganho $K_k$ balanceando a covariância do processo ($Q$) e da medição ($R$). Isso permite rastrear eventos reais agudos (spikes) de forma instantânea sem o atraso (lag) e o achatamento característicos de médias móveis.
+                    </p>
+                    <p>
+                        <strong>IQR (Intervalo Interquartil):</strong> A detecção e limpeza de ruídos por IQR ($1.5 \times IQR$) aplicada individualmente por paciente respeita o perfil fisiológico específico de cada pessoa, tratando outliers de forma robusta.
+                    </p>
+                </div>
+
+            </aside>
+
+        </div>
+
+    </div>
+
+    <script>
+        let charts = {};
+        let rawData = null;
+
+        // Visibility states for filters
+        let visibilityState = {
+            bpm: { raw: true, ma: true, kf: true },
+            pres: { raw: true, ma: true, kf: true },
+            spo2: { raw: true, ma: true, kf: true }
+        };
+
+        // Load dashboard data
+        async function loadDashboardData() {
+            try {
+                const response = await fetch('dados_processados.json');
+                const data = await response.json();
+                rawData = data;
+
+                // Populate dynamic filters
+                populateFilters(data);
+
+                // Initial render based on selected filters
+                renderDashboard();
+
+            } catch (error) {
+                console.error("Erro ao carregar dados do dashboard:", error);
+                document.getElementById('log-events').innerHTML = `
+                    <div class="event-item critical">
+                        <div class="event-label" style="color:var(--color-raw)">Erro de Carregamento</div>
+                        <div class="event-details">Certifique-se de executar o pipeline para gerar o arquivo JSON.</div>
+                    </div>
+                `;
+            }
+        }
+
+        // Populate filters dropdowns
+        function populateFilters(data) {
+            // Monitored patients
+            const patientSelect = document.getElementById('select-patient');
+            patientSelect.innerHTML = '';
+            for (let pid = 1; pid <= data.general.total_pessoas; pid++) {
+                const opt = document.createElement('option');
+                opt.value = pid;
+                opt.textContent = `Paciente ${pid}`;
+                patientSelect.appendChild(opt);
+            }
+
+            // Period selector
+            const daysSelect = document.getElementById('select-days');
+            daysSelect.innerHTML = '';
+            for (let day = 1; day <= data.general.total_dias; day++) {
+                const opt = document.createElement('option');
+                opt.value = day;
+                opt.textContent = `Último${day > 1 ? 's' : ''} ${day} dia${day > 1 ? 's' : ''}`;
+                daysSelect.appendChild(opt);
+            }
+            // Default to showing all days
+            daysSelect.value = data.general.total_dias;
+
+            // General KPIs
+            document.getElementById('val-monitored').textContent = data.general.total_pessoas;
+            document.getElementById('val-period').textContent = `${data.general.total_dias} dias`;
+        }
+
+        // Trigger render when filters change
+        function onFiltersChanged() {
+            renderDashboard();
+        }
+
+        // Main rendering function based on active filters
+        function renderDashboard() {
+            if (!rawData) return;
+
+            const selectedPatient = parseInt(document.getElementById('select-patient').value);
+            const selectedDaysRange = parseInt(document.getElementById('select-days').value);
+
+            // Filter series for selected patient and days
+            const filteredSeries = rawData.series.filter(
+                pt => pt.person_id === selectedPatient && pt.day <= selectedDaysRange
+            );
+
+            // Update patient-specific KPIs
+            const pStats = rawData.stats_por_pessoa[selectedPatient];
+            if (pStats) {
+                document.getElementById('val-missing').textContent = pStats.pct_missing.toFixed(2) + '%';
+                document.getElementById('val-outliers').textContent = pStats.outliers_total.toLocaleString();
+                
+                // Sum emergencies for the selected day range
+                const rangeEmergencies = pStats.emergencias_por_dia
+                    .filter(item => item.day <= selectedDaysRange)
+                    .reduce((sum, item) => sum + item.count, 0);
+                document.getElementById('val-emergencies').textContent = rangeEmergencies;
+
+
+
+                // Render Emergencies by Day breakdown
+                renderEmergenciesByDay(pStats.emergencias_por_dia, selectedDaysRange);
+            }
+
+            // Render/Update charts
+            if (Object.keys(charts).length === 0) {
+                initCharts(filteredSeries);
+            } else {
+                updateCharts(filteredSeries);
+            }
+
+            // Build timeline of events
+            buildEventsTimeline(filteredSeries);
+        }
+
+        // Render Emergencies breakdown list
+        function renderEmergenciesByDay(emergenciasPorDia, rangeLimit) {
+            const list = document.getElementById('log-emergencies-by-day');
+            list.innerHTML = '';
+            
+            document.getElementById('val-days-monitored').textContent = `${rangeLimit} dia${rangeLimit > 1 ? 's' : ''}`;
+
+            emergenciasPorDia.forEach(item => {
+                if (item.day <= rangeLimit) {
+                    const row = document.createElement('div');
+                    row.style.display = 'flex';
+                    row.style.justify = 'space-between';
+                    row.style.alignItems = 'center';
+                    row.style.background = 'rgba(255, 255, 255, 0.02)';
+                    row.style.border = '1px solid rgba(255, 255, 255, 0.04)';
+                    row.style.borderRadius = '8px';
+                    row.style.padding = '8px 12px';
+                    row.style.fontSize = '13px';
+                    
+                    const isCritical = item.count > 0;
+                    row.innerHTML = `
+                        <span style="font-weight: 500; color: var(--text-primary)">Dia ${item.day}</span>
+                        <span class="kpi-badge ${isCritical ? 'kpi-badge-red' : 'kpi-badge-green'}">
+                            ${item.count} ${item.count === 1 ? 'alerta' : 'alertas'}
+                        </span>
+                    `;
+                    list.appendChild(row);
+                }
+            });
+        }
+
+        // Build Events Timeline for selected range
+        function buildEventsTimeline(filteredSeries) {
+            const listContainer = document.getElementById('log-events');
+            listContainer.innerHTML = '';
+            let alertCount = 0;
+            let insideEmergency = false;
+
+            for (let i = 0; i < filteredSeries.length; i++) {
+                const pt = filteredSeries[i];
+                
+                if (pt.emergency_state === 1 && !insideEmergency) {
+                    insideEmergency = true;
+                    alertCount++;
+                    
+                    let type = "Anomalia Biológica";
+                    let detail = "";
+                    let isFall = pt.fall_detected === 1;
+                    
+                    const bpm = pt.bpm_raw;
+                    const spo2 = pt.spo2_raw;
+                    const sys = pt.pres_sis_raw;
+                    const dia = pt.pres_dia_raw;
+
+                    if (isFall) {
+                        type = "Queda do Paciente";
+                        detail = "Impacto mecânico registrado com imobilidade.";
+                    } else if (bpm >= 140) {
+                        type = "Taquicardia Severa";
+                        detail = `BPM elevado. Crítico: ${bpm.toFixed(1)} BPM.`;
+                    } else if (bpm <= 48) {
+                        type = "Bradicardia Severa";
+                        detail = `BPM baixo. Crítico: ${bpm.toFixed(1)} BPM.`;
+                    } else if (spo2 <= 88) {
+                        type = "Hipóxia Respiratória";
+                        detail = `Oxigenação crítica: ${spo2.toFixed(1)}% SPO2.`;
+                    } else if (sys >= 170 || dia >= 115) {
+                        type = "Crise Hipertensiva";
+                        detail = `PA crítica: ${sys.toFixed(0)}/${dia.toFixed(0)} mmHg.`;
+                    } else {
+                        type = "Alerta Clínico Geral";
+                        detail = `BPM: ${bpm.toFixed(0)} | SPO2: ${spo2.toFixed(0)}% | PA: ${sys.toFixed(0)}/${dia.toFixed(0)}`;
+                    }
+
+                    const item = document.createElement('div');
+                    item.className = isFall ? 'event-item fall' : 'event-item critical';
+                    item.innerHTML = `
+                        <div class="event-meta">
+                            <span class="event-time">Dia ${pt.day} - ${pt.time}</span>
+                            <span class="kpi-badge ${isFall ? 'kpi-badge-orange' : 'kpi-badge-red'}">${isFall ? 'Queda' : 'Crítico'}</span>
+                        </div>
+                        <div class="event-label">${type}</div>
+                        <div class="event-details">${detail}</div>
+                    `;
+                    listContainer.appendChild(item);
+                } else if (pt.emergency_state === 0 && insideEmergency) {
+                    insideEmergency = false;
+                }
+            }
+
+            document.getElementById('val-alert-count').textContent = alertCount;
+            if (alertCount === 0) {
+                listContainer.innerHTML = `
+                    <div class="event-item">
+                        <div class="event-label">Nenhum alerta registrado</div>
+                        <div class="event-details">Sinais vitais estáveis neste período.</div>
+                    </div>
+                `;
+            }
+        }
+
+        // Init ChartJS Graph Instances
+        function initCharts(series) {
+            const labels = series.map(pt => `Dia ${pt.day} ${pt.time}`);
+
+            const commonOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false,
+                        backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                        titleColor: '#fff',
+                        bodyColor: '#cbd5e1',
+                        borderColor: 'rgba(255, 255, 255, 0.1)',
+                        borderWidth: 1
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { color: 'rgba(255, 255, 255, 0.04)' },
+                        ticks: { color: '#9ca3af', font: { family: 'Outfit' }, maxTicksLimit: 12 }
+                    },
+                    y: {
+                        grid: { color: 'rgba(255, 255, 255, 0.04)' },
+                        ticks: { color: '#9ca3af', font: { family: 'Outfit' } }
+                    }
+                },
+                elements: {
+                    point: { radius: 0, hoverRadius: 5 },
+                    line: { tension: 0.1, borderWidth: 2 }
+                }
+            };
+
+            // 1. Chart BPM
+            charts.bpm = new Chart(document.getElementById('chart-bpm').getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Bruto (Com ruídos)', data: series.map(pt => pt.bpm_raw), borderColor: '#ef4444', borderWidth: 1.5, borderDash: [2, 3], hidden: !visibilityState.bpm.raw },
+                        { label: 'Média Móvel (N=20)', data: series.map(pt => pt.bpm_ma), borderColor: '#f59e0b', hidden: !visibilityState.bpm.ma },
+                        { label: 'Filtro de Kalman', data: series.map(pt => pt.bpm_kf), borderColor: '#10b981', hidden: !visibilityState.bpm.kf }
+                    ]
+                },
+                options: commonOptions
+            });
+
+            // 2. Chart Pressure
+            charts.pres = new Chart(document.getElementById('chart-pressure').getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Sis Bruto', data: series.map(pt => pt.pres_sis_raw), borderColor: '#ef4444', borderWidth: 1, borderDash: [2, 2], hidden: !visibilityState.pres.raw },
+                        { label: 'Sis Média Móvel', data: series.map(pt => pt.pres_sis_ma), borderColor: '#f59e0b', borderWidth: 1.8, hidden: !visibilityState.pres.ma },
+                        { label: 'Sis Kalman', data: series.map(pt => pt.pres_sis_kf), borderColor: '#10b981', borderWidth: 2, hidden: !visibilityState.pres.kf },
+                        
+                        { label: 'Dia Bruto', data: series.map(pt => pt.pres_dia_raw), borderColor: '#f87171', borderWidth: 0.8, borderDash: [2, 2], hidden: !visibilityState.pres.raw },
+                        { label: 'Dia Média Móvel', data: series.map(pt => pt.pres_dia_ma), borderColor: '#fbbf24', borderWidth: 1.5, hidden: !visibilityState.pres.ma },
+                        { label: 'Dia Kalman', data: series.map(pt => pt.pres_dia_kf), borderColor: '#34d399', borderWidth: 1.8, hidden: !visibilityState.pres.kf }
+                    ]
+                },
+                options: commonOptions
+            });
+
+            // 3. Chart SPO2
+            charts.spo2 = new Chart(document.getElementById('chart-spo2').getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Bruto (Com ruídos)', data: series.map(pt => pt.spo2_raw), borderColor: '#ef4444', borderWidth: 1.2, borderDash: [2, 3], hidden: !visibilityState.spo2.raw },
+                        { label: 'Média Móvel (N=20)', data: series.map(pt => pt.spo2_ma), borderColor: '#f59e0b', hidden: !visibilityState.spo2.ma },
+                        { label: 'Filtro de Kalman', data: series.map(pt => pt.spo2_kf), borderColor: '#10b981', hidden: !visibilityState.spo2.kf }
+                    ]
+                },
+                options: commonOptions
+            });
+        }
+
+        // Update existing ChartJS graph instances
+        function updateCharts(series) {
+            const labels = series.map(pt => `Dia ${pt.day} ${pt.time}`);
+
+            // BPM
+            charts.bpm.data.labels = labels;
+            charts.bpm.data.datasets[0].data = series.map(pt => pt.bpm_raw);
+            charts.bpm.data.datasets[1].data = series.map(pt => pt.bpm_ma);
+            charts.bpm.data.datasets[2].data = series.map(pt => pt.bpm_kf);
+            charts.bpm.update();
+
+            // Pressure
+            charts.pres.data.labels = labels;
+            charts.pres.data.datasets[0].data = series.map(pt => pt.pres_sis_raw);
+            charts.pres.data.datasets[1].data = series.map(pt => pt.pres_sis_ma);
+            charts.pres.data.datasets[2].data = series.map(pt => pt.pres_sis_kf);
+            charts.pres.data.datasets[3].data = series.map(pt => pt.pres_dia_raw);
+            charts.pres.data.datasets[4].data = series.map(pt => pt.pres_dia_ma);
+            charts.pres.data.datasets[5].data = series.map(pt => pt.pres_dia_kf);
+            charts.pres.update();
+
+            // SPO2
+            charts.spo2.data.labels = labels;
+            charts.spo2.data.datasets[0].data = series.map(pt => pt.spo2_raw);
+            charts.spo2.data.datasets[1].data = series.map(pt => pt.spo2_ma);
+            charts.spo2.data.datasets[2].data = series.map(pt => pt.spo2_kf);
+            charts.spo2.update();
+        }
+
+        // Toggle Series Visibility via controls
+        function toggleSeries(chartKey, filterType) {
+            const btn = document.getElementById(`btn-${chartKey}-${filterType}`);
+            const isActive = visibilityState[chartKey][filterType];
+            
+            visibilityState[chartKey][filterType] = !isActive;
+
+            if (visibilityState[chartKey][filterType]) {
+                btn.classList.add(`active-${filterType}`);
+            } else {
+                btn.classList.remove(`active-${filterType}`);
+            }
+
+            const chart = charts[chartKey];
+            if (!chart) return;
+
+            if (chartKey === 'pres') {
+                if (filterType === 'raw') {
+                    chart.setDatasetVisibility(0, visibilityState[chartKey].raw);
+                    chart.setDatasetVisibility(3, visibilityState[chartKey].raw);
+                } else if (filterType === 'ma') {
+                    chart.setDatasetVisibility(1, visibilityState[chartKey].ma);
+                    chart.setDatasetVisibility(4, visibilityState[chartKey].ma);
+                } else if (filterType === 'kf') {
+                    chart.setDatasetVisibility(2, visibilityState[chartKey].kf);
+                    chart.setDatasetVisibility(5, visibilityState[chartKey].kf);
+                }
+            } else {
+                let dsIndex = 0;
+                if (filterType === 'raw') dsIndex = 0;
+                else if (filterType === 'ma') dsIndex = 1;
+                else if (filterType === 'kf') dsIndex = 2;
+
+                chart.setDatasetVisibility(dsIndex, visibilityState[chartKey][filterType]);
+            }
+
+            chart.update();
+        }
+
+        window.addEventListener('DOMContentLoaded', loadDashboardData);
+    </script>
+</body>
+</html>
